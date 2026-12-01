@@ -28,13 +28,16 @@ from zope.interface import implements
 from bika.lims import api
 from bika.lims.catalog import CATALOG_ANALYSIS_REQUEST_LISTING
 from senaite.instruments import senaiteMessageFactory as _
+from senaite.instruments.u3o8 import get_import_sample_states
+from senaite.instruments.u3o8 import prepare_import
+from senaite.instruments.u3o8 import U3O8ResultsImporter
+from senaite.instruments.u3o8 import U3O8Matching
 from senaite.core.catalog import ANALYSIS_CATALOG
 from senaite.core.exportimport.instruments import (
     IInstrumentAutoImportInterface,
     IInstrumentImportInterface,
 )
 from senaite.core.exportimport.instruments.resultsimport import (
-    AnalysisResultsImporter,
     InstrumentResultsFileParser,
 )
 from senaite.instruments.instrument import SheetNotFound
@@ -63,7 +66,7 @@ class AnalysisNotFound(Exception):
     pass
 
 
-class DV5000ICPParser(InstrumentResultsFileParser):
+class DV5000ICPParser(U3O8Matching, InstrumentResultsFileParser):
     """Parser for PG DV5000 ICP Excel result files."""
 
     def __init__(self, infile, worksheet="Result", encoding=None):
@@ -236,15 +239,8 @@ class DV5000ICPParser(InstrumentResultsFileParser):
                    sample_id, row_nr):
         """Add a direct result, falling back to a unique interim match."""
         if instrument_keyword == "U3O8":
-            u3o8_analyses = [analysis for analysis in analyses
-                              if "U3O8" in
-                              self.analysis_keyword(analysis)]
-            if len(u3o8_analyses) > 1:
-                self.warn(
-                    msg=("Duplicate U3O8 Analyses found, please capture "
-                         "manually"),
-                    numline=row_nr,
-                )
+            u3o8_analyses = self.match_u3o8(analyses, sample_id, row_nr)
+            if u3o8_analyses is None:
                 return
             if len(u3o8_analyses) == 1:
                 keyword = self.analysis_keyword(u3o8_analyses[0])
@@ -387,31 +383,31 @@ class importer(object):
         self.request = None
 
     @staticmethod
+    def u3o8_parser(request):
+        return DV5000ICPParser(
+            request.form["instrument_results_file"],
+            worksheet=request.form.get("worksheet", "Result"))
+
+    @staticmethod
     def Import(context, request):
         errors = []
         logs = []
         warns = []
 
-        infile = request.form["instrument_results_file"]
+        infile = request.form.get("instrument_results_file")
         if not hasattr(infile, "filename"):
-            errors.append(_("No file selected"))
+            return json.dumps({"errors": [_("No file selected")],
+                               "log": logs, "warns": warns})
 
         artoapply = request.form["artoapply"]
         override = request.form["results_override"]
         instrument = request.form.get("instrument", None)
-        worksheet = request.form.get("worksheet", "Result")
-        parser = DV5000ICPParser(infile, worksheet=worksheet)
+        parser = importer.u3o8_parser(request)
+        if not prepare_import(request, parser, errors):
+            return json.dumps({"errors": errors, "log": logs, "warns": warns})
 
         if parser:
-            status = ["sample_received", "attachment_due", "to_be_verified"]
-            if artoapply == "received":
-                status = ["sample_received"]
-            elif artoapply == "received_tobeverified":
-                status = [
-                    "sample_received",
-                    "attachment_due",
-                    "to_be_verified",
-                ]
+            status = get_import_sample_states(artoapply)
 
             over = [False, False]
             if override == "nooverride":
@@ -421,7 +417,7 @@ class importer(object):
             elif override == "overrideempty":
                 over = [True, True]
 
-            results_importer = AnalysisResultsImporter(
+            results_importer = U3O8ResultsImporter(
                 parser=parser,
                 context=context,
                 allowed_sample_states=status,

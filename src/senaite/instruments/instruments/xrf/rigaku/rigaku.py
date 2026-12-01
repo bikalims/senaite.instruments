@@ -13,9 +13,11 @@ from zope.interface import implements
 
 from senaite.core.exportimport.instruments import IInstrumentAutoImportInterface
 from senaite.core.exportimport.instruments import IInstrumentImportInterface
-from senaite.core.exportimport.instruments.resultsimport import AnalysisResultsImporter
 from senaite.core.exportimport.instruments.resultsimport import InstrumentResultsFileParser
 from senaite.instruments import senaiteMessageFactory as _
+from senaite.instruments.u3o8 import get_import_sample_states
+from senaite.instruments.u3o8 import prepare_import
+from senaite.instruments.u3o8 import U3O8ResultsImporter
 from senaite.instruments.instruments.xrf.axios.axios import AxiosXRFParser
 
 
@@ -31,7 +33,8 @@ class RigakuXRFParser(AxiosXRFParser):
     def parse(self):
         extension = splitext(self.infile.filename.lower())[-1]
         if extension != ".csv":
-            self.err("Unsupported file format: %s" % extension)
+            self.err("Rigaku XRF requires a .csv export. Selected format: %s."
+                     % (extension or "no file extension"))
             return -1
         try:
             self.infile.seek(0)
@@ -87,20 +90,25 @@ class importer(object):
         self.parser = None
 
     @staticmethod
+    def u3o8_parser(request):
+        return RigakuXRFParser(
+            request.form["instrument_results_file"])
+
+    @staticmethod
     def Import(context, request):
         errors, logs, warns = [], [], []
-        infile = request.form["instrument_results_file"]
+        infile = request.form.get("instrument_results_file")
         if not hasattr(infile, "filename"):
             return json.dumps({"errors": [_('No file selected')],
                                "log": logs, "warns": warns})
-        parser = RigakuXRFParser(infile)
-        states = ["sample_received", "attachment_due", "to_be_verified"]
-        if request.form.get("artoapply") == "received":
-            states = ["sample_received"]
+        parser = importer.u3o8_parser(request)
+        if not prepare_import(request, parser, errors):
+            return json.dumps({"errors": errors, "log": logs, "warns": warns})
+        states = get_import_sample_states(request.form.get("artoapply"))
         override = request.form.get("results_override", "overrideempty")
         over = {"override": [True, False],
                 "overrideempty": [True, True]}.get(override, [False, False])
-        results_importer = AnalysisResultsImporter(
+        results_importer = U3O8ResultsImporter(
             parser=parser, context=context, allowed_sample_states=states,
             allowed_analysis_states=None, override=over,
             instrument_uid=request.form.get("instrument"))

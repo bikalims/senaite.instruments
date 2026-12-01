@@ -1,0 +1,4 @@
+<script defer="defer"
+        tal:attributes="src string:${context/absolute_url}/++resource++senaite-u3o8-import.js;
+                        data-options-url string:${context/absolute_url}/@@u3o8-import-options">
+</script>

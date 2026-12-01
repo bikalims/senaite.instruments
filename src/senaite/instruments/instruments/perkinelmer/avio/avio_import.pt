@@ -1,3 +1,4 @@
+<fieldset data-u3o8-routing="1" hidden="hidden" class="form-group"></fieldset>
 <fieldset class="form-group">
     <legend class="col-form-label-lg">Perkin Elmer Syngistix Uranium</legend>
     <label for="instrument_results_file" class="text-muted">

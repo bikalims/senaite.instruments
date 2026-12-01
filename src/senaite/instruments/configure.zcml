@@ -1,5 +1,6 @@
 <configure
     xmlns="http://namespaces.zope.org/zope"
+    xmlns:browser="http://namespaces.zope.org/browser"
     xmlns:five="http://namespaces.zope.org/five"
     xmlns:genericsetup="http://namespaces.zope.org/genericsetup"
     i18n_domain="senaite.instruments">
@@ -15,5 +16,23 @@
       />
 
   <include package=".instruments" />
+
+  <browser:page
+      for="Products.CMFPlone.interfaces.IPloneSiteRoot"
+      name="u3o8-import-options"
+      class=".u3o8.U3O8Options"
+      permission="senaite.core.permissions.ImportInstrumentResults"
+      layer="senaite.core.interfaces.ISenaiteCore"
+      />
+
+  <browser:resource name="senaite-u3o8-import.js" file="u3o8.js" />
+
+  <browser:viewlet
+      name="senaite.u3o8.import"
+      manager="plone.app.layout.viewlets.interfaces.IAboveContent"
+      view="senaite.core.exportimport.dataimport.ImportView"
+      template="u3o8.pt"
+      permission="senaite.core.permissions.ImportInstrumentResults"
+      />
 
 </configure>

@@ -1,10 +1,11 @@
+<fieldset data-u3o8-routing="1" hidden="hidden" class="form-group"></fieldset>
 <fieldset class="form-group">
     <legend class="col-form-label-lg">Rigaku XRF</legend>
     <label for="instrument_results_file" class="text-muted">
         Upload a Rigaku CSV file. Sample IDs are read from column B and the
         first analysis block's results from column E.
     </label>
-    <input type="file" class="form-control-file"
+    <input type="file" accept=".csv" class="form-control-file"
            name="instrument_results_file" id="instrument_results_file"/>
 </fieldset>
 <input name="firstsubmit" type="submit" value="Submit"

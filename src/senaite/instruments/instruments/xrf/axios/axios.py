@@ -19,9 +19,12 @@ from bika.lims.catalog import CATALOG_ANALYSIS_REQUEST_LISTING
 from senaite.core.catalog import ANALYSIS_CATALOG
 from senaite.core.exportimport.instruments import IInstrumentAutoImportInterface
 from senaite.core.exportimport.instruments import IInstrumentImportInterface
-from senaite.core.exportimport.instruments.resultsimport import AnalysisResultsImporter
 from senaite.core.exportimport.instruments.resultsimport import InstrumentResultsFileParser
 from senaite.instruments import senaiteMessageFactory as _
+from senaite.instruments.u3o8 import get_import_sample_states
+from senaite.instruments.u3o8 import prepare_import
+from senaite.instruments.u3o8 import U3O8ResultsImporter
+from senaite.instruments.u3o8 import U3O8Matching
 
 
 IDENTITY_HEADERS = ("sample name", "seq", "meas date/time", "sum",
@@ -34,7 +37,7 @@ INTERIM_HEADERS = {
 }
 
 
-class AxiosXRFParser(InstrumentResultsFileParser):
+class AxiosXRFParser(U3O8Matching, InstrumentResultsFileParser):
     """Parse the result table in an Axios CSV, XLS, or XLSX export."""
 
     def __init__(self, infile, worksheet=0, encoding=None, delimiter=None):
@@ -94,13 +97,8 @@ class AxiosXRFParser(InstrumentResultsFileParser):
                    columns, sample_id, row_nr):
         """Add a direct result, or use the header as an interim keyword."""
         if instrument_keyword == "U3O8":
-            u3o8_analyses = [a for a in analyses
-                              if "U3O8" in self.analysis_keyword(a)]
-            if len(u3o8_analyses) > 1:
-                self.warn(
-                    msg=("Duplicate U3O8 Analyses found, please capture "
-                         "manually"),
-                    numline=row_nr)
+            u3o8_analyses = self.match_u3o8(analyses, sample_id, row_nr)
+            if u3o8_analyses is None:
                 return
             if len(u3o8_analyses) == 1:
                 analysis = u3o8_analyses[0]
@@ -279,21 +277,26 @@ class importer(object):
         self.parser = None
 
     @staticmethod
+    def u3o8_parser(request):
+        return AxiosXRFParser(
+            request.form["instrument_results_file"],
+            worksheet=request.form.get("worksheet", 0))
+
+    @staticmethod
     def Import(context, request):
         errors, logs, warns = [], [], []
-        infile = request.form["instrument_results_file"]
+        infile = request.form.get("instrument_results_file")
         if not hasattr(infile, "filename"):
             return json.dumps({"errors": [_('No file selected')],
                                "log": logs, "warns": warns})
-        parser = AxiosXRFParser(
-            infile, worksheet=request.form.get("worksheet", 0))
-        states = ["sample_received", "attachment_due", "to_be_verified"]
-        if request.form.get("artoapply") == "received":
-            states = ["sample_received"]
+        parser = importer.u3o8_parser(request)
+        if not prepare_import(request, parser, errors):
+            return json.dumps({"errors": errors, "log": logs, "warns": warns})
+        states = get_import_sample_states(request.form.get("artoapply"))
         override = request.form.get("results_override", "overrideempty")
         over = {"override": [True, False],
                 "overrideempty": [True, True]}.get(override, [False, False])
-        results_importer = AnalysisResultsImporter(
+        results_importer = U3O8ResultsImporter(
             parser=parser, context=context, allowed_sample_states=states,
             allowed_analysis_states=None, override=over,
             instrument_uid=request.form.get("instrument"))

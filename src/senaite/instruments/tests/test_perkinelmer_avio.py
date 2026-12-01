@@ -2,6 +2,7 @@
 
 import cStringIO
 from datetime import datetime
+from decimal import Decimal
 from os.path import abspath
 from os.path import dirname
 from os.path import join
@@ -109,8 +110,8 @@ class TestAvio(BaseTestCase):
             full_objects=True, getKeyword="U424167")[0]
         iron = ar.getAnalyses(
             full_objects=True, getKeyword="Fe238863")[0]
-        self.assertEqual(uranium.getResult(), "687.963357571")
-        self.assertEqual(iron.getResult(), "9083.46403553")
+        self.assertEqual(Decimal(uranium.getResult()), Decimal("687.963357571"))
+        self.assertEqual(Decimal(iron.getResult()), Decimal("9083.46403553"))
 
     def test_qc_uses_reference_analysis_group_id(self):
         parser = AvioParser.__new__(AvioParser)

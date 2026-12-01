@@ -45,3 +45,23 @@ class TestAvioConversion(TestCase):
         parsed = {}
         parser.add_result(parsed, [analysis], "Fe238863", "N/A", "S1", 2)
         self.assertEqual(parsed["Fe238863"]["Result"], "N/A")
+
+    def test_routes_uranium_wavelength_to_selected_calculation_input(self):
+        parser = AvioParser.__new__(AvioParser)
+        parser.u3o8_keyword = "U3O8_solution"
+        analyses = [
+            type("Analysis", (), {
+                "getKeyword": keyword,
+                "InterimFields": [{"keyword": "U424167"}],
+            })()
+            for keyword in ("U3O8_solids", "U3O8_solution")
+        ]
+        parsed = {}
+        parser.add_result(parsed, analyses, "U424167", "1.25", "S1", 2)
+        self.assertTrue(parser.ambiguous_u3o8)
+        self.assertEqual(parsed, {
+            "U3O8_solution": {
+                "DefaultResult": "U424167",
+                "U424167": "1250.00",
+            },
+        })

@@ -19,14 +19,14 @@ from openpyxl import load_workbook
 from zope.interface import implements
 
 from senaite.instruments import senaiteMessageFactory as _
+from senaite.instruments.u3o8 import get_import_sample_states
+from senaite.instruments.u3o8 import prepare_import
+from senaite.instruments.u3o8 import U3O8ResultsImporter
 from senaite.core.catalog import ANALYSIS_CATALOG
 from senaite.core.exportimport.instruments import (
     IInstrumentAutoImportInterface,
     IInstrumentExportInterface,
     IInstrumentImportInterface,
-)
-from senaite.core.exportimport.instruments.resultsimport import (
-    AnalysisResultsImporter,
 )
 from senaite.instruments.instruments.pg.dv5000icp.dv5000 import (
     DV5000ICPParser,
@@ -210,6 +210,22 @@ class AvioParser(DV5000ICPParser):
             except InvalidOperation:
                 # Preserve nonnumeric instrument flags for normal handling.
                 pass
+        # Syngistix can export uranium by wavelength. Preserve direct
+        # wavelength analyses and route configured U3O8 calculation inputs.
+        if re.match(r"^U[0-9]+$", instrument_keyword):
+            direct = any(self.analysis_keyword(analysis) == instrument_keyword
+                         for analysis in analyses)
+            if not direct:
+                matches = [
+                    analysis for analysis in analyses
+                    if "U3O8" in self.analysis_keyword(analysis).upper()
+                    and instrument_keyword in self.interim_keywords(analysis)
+                ]
+                if len(matches) > 1:
+                    selected = self.match_u3o8(matches, sample_id, row_nr)
+                    if not selected:
+                        return
+                    analyses = selected
         return super(AvioParser, self).add_result(
             parsed, analyses, instrument_keyword, value, sample_id, row_nr)
 
@@ -224,23 +240,29 @@ class importer(object):
         self.request = None
 
     @staticmethod
+    def u3o8_parser(request):
+        return AvioParser(
+            request.form["instrument_results_file"])
+
+    @staticmethod
     def Import(context, request):
         errors = []
         logs = []
         warns = []
 
-        infile = request.form["instrument_results_file"]
+        infile = request.form.get("instrument_results_file")
         if not hasattr(infile, "filename"):
-            errors.append(_("No file selected"))
+            return json.dumps({"errors": [_("No file selected")],
+                               "log": logs, "warns": warns})
 
         artoapply = request.form["artoapply"]
         override = request.form["results_override"]
         instrument = request.form.get("instrument", None)
-        parser = AvioParser(infile)
+        parser = importer.u3o8_parser(request)
+        if not prepare_import(request, parser, errors):
+            return json.dumps({"errors": errors, "log": logs, "warns": warns})
 
-        status = ["sample_received", "attachment_due", "to_be_verified"]
-        if artoapply == "received":
-            status = ["sample_received"]
+        status = get_import_sample_states(artoapply)
 
         over = [False, False]
         if override == "override":
@@ -248,7 +270,7 @@ class importer(object):
         elif override == "overrideempty":
             over = [True, True]
 
-        results_importer = AnalysisResultsImporter(
+        results_importer = U3O8ResultsImporter(
             parser=parser,
             context=context,
             allowed_sample_states=status,
