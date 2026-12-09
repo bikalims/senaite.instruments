@@ -140,7 +140,7 @@ class TestAxiosXRF(BaseTestCase):
             "Duplicate U3O8 Analyses found, please capture manually" in warning
             for warning in response["warns"]))
 
-    def test_choices_include_unassigned_services_used_on_eligible_samples(self):
+    def test_choices_are_scoped_to_uploaded_samples_and_instrument(self):
         import_view = self.portal.restrictedTraverse("@@import")
         self.assertIn("senaite-u3o8-import.js", import_view())
         instrument_uid = api.get_uid(self.instrument)
@@ -164,8 +164,10 @@ class TestAxiosXRF(BaseTestCase):
             title="U3O8 solids (ppm)", Keyword="U3O8_unused",
             PointOfCapture="lab", Category=self.category,
             Instruments=[instrument_uid])
-        request = TestRequest(form=dict(instrument=instrument_uid, exim=IFACE))
-        options = U3O8Options(self.portal, request)
+        def options(**fields):
+            request = self.make_import_request(**fields)
+            return U3O8Options(self.portal, request)()
+
         self.assertEqual(json.loads(options()), [])
         ar = self.add_analysisrequest(
             self.client,
@@ -173,14 +175,30 @@ class TestAxiosXRF(BaseTestCase):
                  DateSampled=datetime.now().date().isoformat(),
                  SampleType=self.sampletype.UID()),
             [service.UID() for service in (solids, solution, resin, other)])
+        unrelated = self.add_analysisrequest(
+            self.client,
+            dict(Client=self.client.UID(), Contact=self.contact.UID(),
+                 DateSampled=datetime.now().date().isoformat(),
+                 SampleType=self.sampletype.UID()),
+            [unused.UID()])
+        api.do_transition_for(unrelated, "receive")
+
         ar.setId("AMIS0087")
         api.do_transition_for(ar, "receive")
 
         self.assertEqual(json.loads(options()), [
-            dict(value="U3O8_resin", title="U3O8 on resin (g/L)"),
             dict(value="U3O8_solids", title="U3O8 solids (%)"),
             dict(value="U3O8_solution", title="U3O8 solution (ppm)"),
         ])
+        data = "Sample name,U3O8\nAMIS0087,1\nAMIS0087,2\n{},3\n".format(
+            unrelated.getId())
+        upload = FileUpload(TestFile(cStringIO.StringIO(data), "multi.csv"))
+        self.assertEqual(json.loads(options(instrument_results_file=upload)), [
+            dict(value="U3O8_solids", title="U3O8 solids (%)"),
+            dict(value="U3O8_unused", title="U3O8 solids (ppm)"),
+            dict(value="U3O8_solution", title="U3O8 solution (ppm)"),
+        ])
+        self.assertEqual(json.loads(options(instrument_results_file=None)), [])
         self.assertTrue(self.import_file()["errors"])
         self.assertTrue(self.import_file(u3o8_keyword="U3O8_other")["errors"])
         self.assertTrue(self.import_file(u3o8_keyword=unused.getKeyword())["errors"])
@@ -189,23 +207,20 @@ class TestAxiosXRF(BaseTestCase):
         self.assertTrue(all(not analysis.getResult()
                             for analysis in analyses.values()))
         self.assertEqual(
-            self.import_file(u3o8_keyword="U3O8_resin")["errors"], [])
-        self.assertEqual(analyses["U3O8_resin"].getResult(), "242.431")
+            self.import_file(u3o8_keyword="U3O8_solution")["errors"], [])
+        self.assertEqual(analyses["U3O8_solution"].getResult(), "242.431")
         self.assertFalse(analyses["U3O8_solids"].getResult())
-        self.assertFalse(analyses["U3O8_solution"].getResult())
+        self.assertFalse(analyses["U3O8_resin"].getResult())
         self.assertFalse(analyses["U3O8_other"].getResult())
 
         solids_analysis = analyses["U3O8_solids"]
         api.do_transition_for(solids_analysis, "reject")
         self.assertEqual(api.get_review_status(solids_analysis), "rejected")
         self.assertEqual(json.loads(options()), [
-            dict(value="U3O8_resin", title="U3O8 on resin (g/L)"),
             dict(value="U3O8_solution", title="U3O8 solution (ppm)"),
         ])
         api.do_transition_for(solution, "deactivate")
-        self.assertEqual(json.loads(options()), [
-            dict(value="U3O8_resin", title="U3O8 on resin (g/L)"),
-        ])
+        self.assertEqual(json.loads(options()), [])
         api.do_transition_for(solution, "activate")
         changeWorkflowState(ar, SAMPLE_WORKFLOW, "to_be_verified")
         self.assertTrue(json.loads(options()))

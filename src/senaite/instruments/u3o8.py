@@ -4,9 +4,7 @@
 import json
 
 from bika.lims import api
-from bika.lims.catalog import SETUP_CATALOG
 from Products.Five.browser import BrowserView
-from senaite.core.catalog import ANALYSIS_CATALOG
 from senaite.core.exportimport.instruments import getExim
 from senaite.core.exportimport.instruments.importer import ALLOWED_ANALYSIS_STATES
 from senaite.core.exportimport.instruments.importer import ALLOWED_SAMPLE_STATES
@@ -36,47 +34,35 @@ def is_importable_sample(sample, allowed_states):
             and not sample.getDatePublished())
 
 
-def is_used_on_importable_sample(service):
-    service_uid = api.get_uid(service)
-    sample_states = get_import_sample_states()
-    query = dict(portal_type="Analysis", getServiceUID=service_uid,
-                 review_state=ALLOWED_ANALYSIS_STATES)
-    for brain in api.search(query, ANALYSIS_CATALOG):
-        analysis = resolve_catalog_entry(brain)
-        if (analysis is None or api.get_portal_type(analysis) != "Analysis"
-                or analysis.getServiceUID() != service_uid
-                or api.get_review_status(analysis) not in ALLOWED_ANALYSIS_STATES):
-            continue
-        if is_importable_sample(api.get_parent(analysis), sample_states):
-            return True
-    return False
+def instrument_is_configured(service, instrument_uid):
+    return (instrument_uid == service.getRawInstrument()
+            or instrument_uid in (service.getRawInstruments() or ()))
 
 
-def get_options(instrument_uid):
-    """List U3O8 services available for import with the selected instrument."""
+def get_options(parser, instrument_uid, sample_states, analysis_states):
+    """List distinct eligible services on samples named in the upload."""
     if not instrument_uid:
         return []
-    options = []
-    query = dict(portal_type="AnalysisService", is_active=True)
-    for brain in api.search(query, SETUP_CATALOG):
-        if "U3O8" not in brain.getKeyword.upper():
+    options = {}
+    for sample_id in sorted(parser.u3o8_sample_ids):
+        sample = parser.get_ar(sample_id)
+        if sample is None or not is_importable_sample(sample, sample_states):
             continue
-        service = resolve_catalog_entry(brain)
-        if (service is None or api.get_portal_type(service) != "AnalysisService"
-                or not api.is_active(service)):
-            continue
-        keyword = service.getKeyword()
-        if "U3O8" not in keyword.upper():
-            continue
-        default_instrument = service.getRawInstrument()
-        instruments = service.getRawInstruments() or ()
-        if ((default_instrument or instruments)
-                and instrument_uid != default_instrument
-                and instrument_uid not in instruments):
-            continue
-        if is_used_on_importable_sample(service):
-            options.append(dict(value=keyword, title=api.get_title(service)))
-    return sorted(options, key=lambda option: option["title"].lower())
+        for analysis in sample.getAnalyses(review_state=analysis_states):
+            keyword = parser.analysis_keyword(analysis)
+            if keyword in options or "U3O8" not in keyword.upper():
+                continue
+            analysis = resolve_catalog_entry(analysis)
+            if (analysis is None
+                    or api.get_review_status(analysis) not in analysis_states):
+                continue
+            service = analysis.getAnalysisService()
+            if (service is not None and api.is_active(service)
+                    and instrument_is_configured(service, instrument_uid)):
+                options[keyword] = dict(value=keyword,
+                                        title=api.get_title(service))
+    return sorted(options.values(),
+                  key=lambda option: (option["title"].lower(), option["value"]))
 
 
 class U3O8Matching(object):
@@ -84,6 +70,14 @@ class U3O8Matching(object):
     ambiguous_u3o8 = False
     u3o8_sample_states = None
     u3o8_analysis_states = None
+    u3o8_sample_ids = None
+    u3o8_preview = False
+    u3o8_instrument_uid = None
+
+    def record_u3o8_sample(self, sample_id):
+        if self.u3o8_sample_ids is not None:
+            self.u3o8_sample_ids.add(sample_id)
+        return self.u3o8_preview
 
     def match_u3o8(self, analyses, sample_id, row_nr):
         matches = [analysis for analysis in analyses
@@ -94,6 +88,29 @@ class U3O8Matching(object):
             if not matches:
                 self.warn(
                     msg="No U3O8 analysis can receive results for '${sample_id}'",
+                    mapping={"sample_id": sample_id}, numline=row_nr)
+                return None
+        if self.u3o8_instrument_uid and matches:
+            eligible = []
+            unrestricted = []
+            for analysis in matches:
+                if api.get_portal_type(analysis) != "Analysis":
+                    unrestricted.append(analysis)
+                    continue
+                obj = resolve_catalog_entry(analysis)
+                service = obj.getAnalysisService() if obj is not None else None
+                if service is None or not api.is_active(service):
+                    continue
+                if instrument_is_configured(service, self.u3o8_instrument_uid):
+                    eligible.append(analysis)
+                elif not (service.getRawInstrument()
+                          or service.getRawInstruments()):
+                    unrestricted.append(analysis)
+            matches = eligible or unrestricted
+            if not matches:
+                self.warn(
+                    msg=("No U3O8 analysis matches the instrument for "
+                         "'${sample_id}'"),
                     mapping={"sample_id": sample_id}, numline=row_nr)
                 return None
         if len(matches) <= 1:
@@ -136,33 +153,34 @@ class U3O8ResultsImporter(AnalysisResultsImporter):
     def parse_results(self):
         self.parser.u3o8_sample_states = self.allowed_sample_states
         self.parser.u3o8_analysis_states = self.allowed_analysis_states
+        self.parser.u3o8_instrument_uid = self.instrument_uid
+        self.parser.u3o8_sample_ids = set()
         parsed = super(U3O8ResultsImporter, self).parse_results()
-        if self.parser.ambiguous_u3o8 and not self.parser.u3o8_keyword:
-            if get_options(self.instrument_uid):
+        keyword = self.parser.u3o8_keyword
+        if not self.errors and (keyword or self.parser.ambiguous_u3o8):
+            options = get_options(self.parser, self.instrument_uid,
+                                  self.allowed_sample_states,
+                                  self.allowed_analysis_states)
+            if keyword and not any(option["value"] == keyword
+                                   for option in options):
+                self.errors.append(
+                    "Invalid U3O8 analysis for this file and instrument.")
+                return {}
+            elif not keyword and options:
                 self.errors.append("Select a U3O8 analysis before importing.")
                 return {}
         return parsed
 
 
-def prepare_import(request, parser, errors):
-    keyword = request.form.get("u3o8_keyword")
-    if keyword:
-        options = get_options(request.form.get("instrument"))
-        if keyword not in [option["value"] for option in options]:
-            errors.append("Invalid U3O8 analysis for the selected instrument.")
-        else:
-            parser.u3o8_keyword = keyword
-    return not errors
-
-
 class U3O8Options(BrowserView):
-    """Return the available choices for the selected instrument."""
+    """Preview the available choices for an uploaded results file."""
 
     def __call__(self):
         form = self.request.form
         instrument_uid = form.get("instrument")
         interface = form.get("exim")
-        instrument = api.get_object_by_uid(instrument_uid, None)
+        instrument = (api.get_object_by_uid(instrument_uid, None)
+                      if instrument_uid else None)
         if (instrument is None
                 or api.get_portal_type(instrument) != "Instrument"
                 or interface not in (instrument.getImportDataInterface() or ())):
@@ -172,4 +190,14 @@ class U3O8Options(BrowserView):
             raise BadRequest("Unsupported import interface")
         self.request.response.setHeader("Content-Type", "application/json")
         self.request.response.setHeader("Cache-Control", "no-store")
-        return json.dumps(get_options(instrument_uid))
+        if not hasattr(form.get("instrument_results_file"), "filename"):
+            return json.dumps([])
+
+        parser = importer.u3o8_parser(self.request)
+        parser.u3o8_preview = True
+        parser.u3o8_sample_ids = set()
+        if parser.parse() != 1:
+            raise BadRequest("Unable to read sample IDs from the results file")
+        sample_states = get_import_sample_states(form.get("artoapply"))
+        return json.dumps(get_options(parser, instrument_uid, sample_states,
+                                      ALLOWED_ANALYSIS_STATES))

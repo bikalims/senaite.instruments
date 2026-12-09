@@ -22,7 +22,6 @@ from senaite.core.exportimport.instruments import IInstrumentImportInterface
 from senaite.core.exportimport.instruments.resultsimport import InstrumentResultsFileParser
 from senaite.instruments import senaiteMessageFactory as _
 from senaite.instruments.u3o8 import get_import_sample_states
-from senaite.instruments.u3o8 import prepare_import
 from senaite.instruments.u3o8 import U3O8ResultsImporter
 from senaite.instruments.u3o8 import U3O8Matching
 
@@ -67,6 +66,8 @@ class AxiosXRFParser(U3O8Matching, InstrumentResultsFileParser):
         for row_nr, row in enumerate(rows[header_nr + 1:], header_nr + 2):
             sample_id = self.cell(row, columns["sample name"])
             if not sample_id:
+                continue
+            if self.record_u3o8_sample(sample_id):
                 continue
             analyses = self.get_analyses(sample_id)
             if not analyses:
@@ -290,8 +291,7 @@ class importer(object):
             return json.dumps({"errors": [_('No file selected')],
                                "log": logs, "warns": warns})
         parser = importer.u3o8_parser(request)
-        if not prepare_import(request, parser, errors):
-            return json.dumps({"errors": errors, "log": logs, "warns": warns})
+        parser.u3o8_keyword = request.form.get("u3o8_keyword")
         states = get_import_sample_states(request.form.get("artoapply"))
         override = request.form.get("results_override", "overrideempty")
         over = {"override": [True, False],

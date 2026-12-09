@@ -20,7 +20,6 @@ from zope.interface import implements
 
 from senaite.instruments import senaiteMessageFactory as _
 from senaite.instruments.u3o8 import get_import_sample_states
-from senaite.instruments.u3o8 import prepare_import
 from senaite.instruments.u3o8 import U3O8ResultsImporter
 from senaite.core.catalog import ANALYSIS_CATALOG
 from senaite.core.exportimport.instruments import (
@@ -173,6 +172,8 @@ class AvioParser(DV5000ICPParser):
             if not sample_id or not headers:
                 continue
 
+            if self.record_u3o8_sample(sample_id):
+                continue
             values = [
                 self.safe_value(
                     worksheet.cell(row=row_nr, column=column).value)
@@ -221,7 +222,7 @@ class AvioParser(DV5000ICPParser):
                     if "U3O8" in self.analysis_keyword(analysis).upper()
                     and instrument_keyword in self.interim_keywords(analysis)
                 ]
-                if len(matches) > 1:
+                if matches:
                     selected = self.match_u3o8(matches, sample_id, row_nr)
                     if not selected:
                         return
@@ -259,8 +260,7 @@ class importer(object):
         override = request.form["results_override"]
         instrument = request.form.get("instrument", None)
         parser = importer.u3o8_parser(request)
-        if not prepare_import(request, parser, errors):
-            return json.dumps({"errors": errors, "log": logs, "warns": warns})
+        parser.u3o8_keyword = request.form.get("u3o8_keyword")
 
         status = get_import_sample_states(artoapply)
 

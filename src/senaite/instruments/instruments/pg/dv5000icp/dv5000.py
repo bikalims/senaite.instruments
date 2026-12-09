@@ -29,7 +29,6 @@ from bika.lims import api
 from bika.lims.catalog import CATALOG_ANALYSIS_REQUEST_LISTING
 from senaite.instruments import senaiteMessageFactory as _
 from senaite.instruments.u3o8 import get_import_sample_states
-from senaite.instruments.u3o8 import prepare_import
 from senaite.instruments.u3o8 import U3O8ResultsImporter
 from senaite.instruments.u3o8 import U3O8Matching
 from senaite.core.catalog import ANALYSIS_CATALOG
@@ -115,6 +114,8 @@ class DV5000ICPParser(U3O8Matching, InstrumentResultsFileParser):
                 continue
 
             if sample_id and marker in MEAN_MARKERS:
+                if self.record_u3o8_sample(sample_id):
+                    continue
                 values = [
                     self.safe_value(ws.cell(row=row_nr, column=col_nr).value)
                     for col_nr in range(2, len(self.headers) + 2)
@@ -403,8 +404,7 @@ class importer(object):
         override = request.form["results_override"]
         instrument = request.form.get("instrument", None)
         parser = importer.u3o8_parser(request)
-        if not prepare_import(request, parser, errors):
-            return json.dumps({"errors": errors, "log": logs, "warns": warns})
+        parser.u3o8_keyword = request.form.get("u3o8_keyword")
 
         if parser:
             status = get_import_sample_states(artoapply)
