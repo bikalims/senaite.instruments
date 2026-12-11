@@ -1,0 +1,36 @@
+<div class="my-2">
+  <fieldset class="form-group">
+    <legend>Replicate to import</legend>
+    <div>
+      <label>
+        <input type="radio" name="replicate" value="ResultA" required="required"/>
+        Result A
+      </label>
+    </div>
+    <div>
+      <label>
+        <input type="radio" name="replicate" value="ResultB" required="required"/>
+        Result B
+      </label>
+    </div>
+  </fieldset>
+
+  <div class="form-group">
+    <label for="instrument_results_file">File</label>
+    <input type="file" name="instrument_results_file" id="instrument_results_file"/>
+  </div>
+  <div class="form-group">
+    <label for="artoapply">Sample state</label>
+    <select name="artoapply" id="artoapply">
+      <option value="received">Received</option>
+      <option value="received_tobeverified">Received and to be verified</option>
+    </select>
+  </div>
+  <div class="form-group">
+    <label>
+      <input type="checkbox" name="results_override" value="override"/>
+      Replace existing values for the selected replicate
+    </label>
+  </div>
+  <input name="firstsubmit" type="submit" value="Submit" i18n:attributes="value"/>
+</div>

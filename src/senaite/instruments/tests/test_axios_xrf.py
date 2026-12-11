@@ -18,6 +18,8 @@ from zope.publisher.browser import TestRequest
 
 from bika.lims import api
 from bika.lims.utils import changeWorkflowState
+from senaite.core.browser.form.adapters.data_import import EditForm
+from senaite.core.exportimport.instruments import getExim
 from senaite.core.tests.layers import BASE_LAYER_FIXTURE
 from senaite.core.workflow import ANALYSIS_WORKFLOW
 from senaite.core.workflow import SAMPLE_WORKFLOW
@@ -29,6 +31,8 @@ from senaite.instruments.u3o8 import U3O8Options
 
 TITLE = "Malvern Panalytical Axios XRF"
 IFACE = "senaite.instruments.instruments.xrf.axios.axios.importer"
+DUPLICATES_IFACE = (
+    "senaite.instruments.instruments.xrf.axios.axios_duplicates.importer")
 FILE = join(abspath(dirname(__file__)), "files", "instruments", "xrf",
             "axios", "axios.xlsx")
 
@@ -276,6 +280,75 @@ class TestAxiosXRF(BaseTestCase):
         for sample_id in ("PENDING", "VERIFIED", "CANCELLED"):
             self.assertTrue(all(not analysis.getResult() for analysis in
                                 samples[sample_id].getAnalyses(full_objects=True)))
+
+    def test_duplicates_interface_imports_replicates_into_final_analyses(self):
+        self.instrument.setImportDataInterface([IFACE, DUPLICATES_IFACE])
+        duplicates = getExim(DUPLICATES_IFACE)
+        self.assertEqual(duplicates.title, TITLE + " Duplicates")
+        form = EditForm(self.portal, self.request)
+        interfaces = form.get_import_interfaces_info_for(self.instrument)
+        self.assertEqual([entry["id"] for entry in interfaces],
+                         [IFACE, DUPLICATES_IFACE])
+        template = form.get_import_template(duplicates)
+        self.assertIn('value="ResultA"', template)
+        self.assertIn('value="ResultB"', template)
+        self.assertNotIn("data-u3o8-routing", template)
+
+        calculation = self.add_calculation(
+            title="Replicate average", Formula="([ResultA] + [ResultB]) / 2",
+            InterimFields=[
+                dict(keyword="ResultA", title="Result A", hidden=False),
+                dict(keyword="ResultB", title="Result B", hidden=False),
+            ])
+        final_keywords = ("U3O8_Solids_final_perc", "LOI_final", "Fe2O3")
+        services = [
+            self.add_analysisservice(
+                title=keyword, Keyword=keyword, PointOfCapture="lab",
+                Category=self.category,
+                Calculation=calculation if keyword in final_keywords else None)
+            for keyword in final_keywords + ("U3O8", "LOI")
+        ]
+        sample = self.add_analysisrequest(
+            self.client,
+            dict(Client=self.client.UID(), Contact=self.contact.UID(),
+                 DateSampled=datetime.now().date().isoformat(),
+                 SampleType=self.sampletype.UID()),
+            [service.UID() for service in services])
+        api.do_transition_for(sample, "receive")
+        analyses = {analysis.getKeyword(): analysis
+                    for analysis in sample.getAnalyses(full_objects=True)}
+
+        def upload(replicate, row, override="nooverride"):
+            data = "Sample name,U3O8,LOI,Fe2O3\n{},{}\n".format(
+                sample.getId(), row)
+            file_upload = FileUpload(
+                TestFile(cStringIO.StringIO(data), "replicates.csv"))
+            request = self.make_import_request(
+                exim=DUPLICATES_IFACE, replicate=replicate,
+                instrument_results_file=file_upload, results_override=override)
+            return json.loads(duplicates.Import(self.portal, request))
+
+        def interim_values(analysis):
+            return {field["keyword"]: field.get("value")
+                    for field in analysis.getInterimFields()}
+
+        self.assertTrue(upload(None, "1,1,1")["errors"])
+        self.assertEqual(upload("ResultA", "10,0,20")["errors"], [])
+        self.assertEqual(upload("ResultA", "99,99,99")["errors"], [])
+        for keyword, value in zip(final_keywords, ("10", "0", "20")):
+            analysis = analyses[keyword]
+            self.assertEqual(interim_values(analysis)["ResultA"], value)
+            self.assertFalse(interim_values(analysis)["ResultB"])
+            self.assertFalse(analysis.getResult())
+
+        self.assertEqual(upload("ResultB", "14,4,26")["errors"], [])
+        for keyword, expected in zip(final_keywords, (12, 2, 23)):
+            self.assertEqual(float(analyses[keyword].getResult()), expected)
+        self.assertEqual(upload("ResultA", "12,2,22", "override")["errors"], [])
+        self.assertEqual(interim_values(analyses["LOI_final"])["ResultB"], "4")
+        self.assertEqual(float(analyses["LOI_final"].getResult()), 3)
+        self.assertFalse(analyses["LOI"].getResult())
+        self.assertFalse(analyses["U3O8"].getResult())
 
     def make_import_request(self, **fields):
         data = open(FILE, "rb").read()
