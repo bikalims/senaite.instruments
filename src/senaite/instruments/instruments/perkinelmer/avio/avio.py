@@ -202,8 +202,8 @@ class AvioParser(DV5000ICPParser):
                         flags=re.IGNORECASE)
         return re.sub(r"[^A-Za-z0-9]", "", header)
 
-    def add_result(self, parsed, analyses, instrument_keyword, value,
-                   sample_id, row_nr):
+    @staticmethod
+    def convert_result(instrument_keyword, value):
         """Keep Ca/Mg in ppm and convert other mg/L readings to ppb."""
         if instrument_keyword[:2] not in ("Ca", "Mg"):
             try:
@@ -211,6 +211,11 @@ class AvioParser(DV5000ICPParser):
             except InvalidOperation:
                 # Preserve nonnumeric instrument flags for normal handling.
                 pass
+        return value
+
+    def add_result(self, parsed, analyses, instrument_keyword, value,
+                   sample_id, row_nr):
+        value = self.convert_result(instrument_keyword, value)
         # Syngistix can export uranium by wavelength. Preserve direct
         # wavelength analyses and route configured U3O8 calculation inputs.
         if re.match(r"^U[0-9]+$", instrument_keyword):

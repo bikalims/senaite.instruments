@@ -165,8 +165,20 @@
 
    <adapter
     for="*"
+    name="pg_dv5000_icp_duplicates_importer"
+    factory=".pg.dv5000icp.dv5000_duplicates.importer"
+    provides="senaite.core.exportimport.instruments.IInstrumentImportInterface"/>
+
+   <adapter
+    for="*"
     name="perkin_elmer_syngistix_uranium_importer"
     factory=".perkinelmer.avio.avio.importer"
+    provides="senaite.core.exportimport.instruments.IInstrumentImportInterface"/>
+
+   <adapter
+    for="*"
+    name="perkin_elmer_avio_duplicates_importer"
+    factory=".perkinelmer.avio.avio_duplicates.importer"
     provides="senaite.core.exportimport.instruments.IInstrumentImportInterface"/>
 
    <adapter

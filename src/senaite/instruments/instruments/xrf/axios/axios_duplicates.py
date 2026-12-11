@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """Manual duplicate-results interface for Malvern Panalytical Axios XRF."""
 
+from senaite.instruments.instruments.duplicates import DuplicateImportInterface
+from senaite.instruments.instruments.duplicates import XRFDuplicateMatching
 from senaite.instruments.instruments.xrf.axios.axios import AxiosXRFParser
-from senaite.instruments.instruments.xrf.duplicates import DuplicateImportInterface
-from senaite.instruments.instruments.xrf.duplicates import DuplicateResultsMatching
 
 
-class AxiosXRFDuplicatesParser(DuplicateResultsMatching, AxiosXRFParser):
+class AxiosXRFDuplicatesParser(XRFDuplicateMatching, AxiosXRFParser):
     pass
 
 

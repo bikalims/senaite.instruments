@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Import XRF replicates into Final Product analyses."""
+"""Import instrument replicates into Final Product analyses."""
 
 import json
 import traceback
+from decimal import Decimal
+from decimal import InvalidOperation
 from os.path import abspath
 
 import transaction
@@ -19,12 +21,18 @@ FINAL_KEYWORDS = {"U3O8": "U3O8_Solids_final_perc", "LOI": "LOI_final"}
 
 
 class DuplicateResultsMatching(object):
-    def get_analyses(self, sample_id):
-        sample = self.get_ar(sample_id)
-        return sample.getAnalyses() if sample else []
+    def add_replicate(self, parsed, analyses, instrument_keyword, value,
+                      sample_id, row_nr):
+        try:
+            valid = Decimal(value).is_finite()
+        except InvalidOperation:
+            valid = False
+        if not valid:
+            self.warn(
+                msg="Invalid result '%s' for '%s'" % (value, sample_id),
+                numline=row_nr)
+            return
 
-    def add_result(self, parsed, analyses, instrument_keyword, value, row,
-                   columns, sample_id, row_nr):
         keyword = FINAL_KEYWORDS.get(instrument_keyword, instrument_keyword)
         matches = [analysis for analysis in analyses
                    if self.analysis_keyword(analysis) == keyword
@@ -35,6 +43,29 @@ class DuplicateResultsMatching(object):
         self.warn(
             msg="No unique analysis '%s' with interim '%s' for '%s'" %
                 (keyword, self.replicate, sample_id), numline=row_nr)
+
+
+class XRFDuplicateMatching(DuplicateResultsMatching):
+    def get_analyses(self, sample_id):
+        sample = self.get_ar(sample_id)
+        return sample.getAnalyses() if sample else []
+
+    def add_result(self, parsed, analyses, instrument_keyword, value, row,
+                   columns, sample_id, row_nr):
+        self.add_replicate(parsed, analyses, instrument_keyword, value,
+                           sample_id, row_nr)
+
+
+class ICPDuplicateMatching(DuplicateResultsMatching):
+    def parse_result_row(self, sample_id, row_nr, values):
+        # Duplicate imports target sample analyses. The standard ICP parsers
+        # also look for worksheet QC groups when the sample ID is unknown.
+        return self.parse_ar_row(sample_id, row_nr, values)
+
+    def add_result(self, parsed, analyses, instrument_keyword, value,
+                   sample_id, row_nr):
+        self.add_replicate(parsed, analyses, instrument_keyword, value,
+                           sample_id, row_nr)
 
 
 class DuplicateResultsImporter(AnalysisResultsImporter):
