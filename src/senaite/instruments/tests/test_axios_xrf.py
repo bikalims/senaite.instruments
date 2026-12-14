@@ -23,6 +23,7 @@ from senaite.core.exportimport.instruments import getExim
 from senaite.core.tests.layers import BASE_LAYER_FIXTURE
 from senaite.core.workflow import ANALYSIS_WORKFLOW
 from senaite.core.workflow import SAMPLE_WORKFLOW
+from senaite.instruments.instruments.xrf.axios.axios import AxiosXRFParser
 from senaite.instruments.instruments.xrf.axios.axios import importer
 from senaite.instruments.tests import TestFile
 from senaite.instruments.tests.base import BaseTestCase
@@ -66,6 +67,16 @@ class TestAxiosXRF(BaseTestCase):
             Manufacturer=self.add_manufacturer(title="Malvern Panalytical"),
             Supplier=self.add_supplier(title="Instruments Inc"),
             ImportDataInterface=[IFACE])
+
+    def test_results_start_after_result_type(self):
+        header = ["Seq.", "Sample name (1)", "Meas. user", "Meas. date/time",
+                  "Initial", "Final", "Loss On", "Sum", "Result type",
+                  "L.O.I.", "U3O8*", "SiO2*"]
+        upload = FileUpload(TestFile(cStringIO.StringIO(""), "results.csv"))
+        parser = AxiosXRFParser(upload)
+        _, columns, results = parser.find_header([header])
+        self.assertEqual(columns["sum"], 7)
+        self.assertEqual(results, [(9, "LOI"), (10, "U3O8"), (11, "SiO2")])
 
     def test_result_header_matches_analysis_keyword(self):
         service = self.add_analysisservice(

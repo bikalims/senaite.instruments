@@ -178,14 +178,17 @@ class AxiosXRFParser(U3O8Matching, InstrumentResultsFileParser):
             if not sample_columns:
                 continue
             columns = {"sample name": sample_columns[0]}
-            result_columns = []
             for col_nr, value in enumerate(normalized):
                 identity = self.identity_header(value)
                 if identity:
                     columns[identity] = col_nr
-                elif value:
-                    result_columns.append(
-                        (col_nr, self.normalize_keyword(row[col_nr])))
+            # Full exports put measurement metadata before Result type.
+            # Compact exports omit this marker.
+            start = columns.get("result type", -1) + 1
+            result_columns = [
+                (i, self.normalize_keyword(row[i]))
+                for i, value in enumerate(normalized)
+                if i >= start and value and not self.identity_header(value)]
             return row_nr, columns, result_columns
         return None, {}, []
 
