@@ -300,13 +300,14 @@ class TestAxiosXRF(BaseTestCase):
                 dict(keyword="ResultA", title="Result A", hidden=False),
                 dict(keyword="ResultB", title="Result B", hidden=False),
             ])
-        final_keywords = ("U3O8_Solids_final_perc", "LOI_final", "Fe2O3")
+        final_keywords = ("U3O8_Solids_final_perc", "LOI_final", "Fe2O3",
+                          "SiO2_final", "Al_final")
         services = [
             self.add_analysisservice(
                 title=keyword, Keyword=keyword, PointOfCapture="lab",
                 Category=self.category,
                 Calculation=calculation if keyword in final_keywords else None)
-            for keyword in final_keywords + ("U3O8", "LOI")
+            for keyword in final_keywords + ("U3O8", "LOI", "SiO2", "Al")
         ]
         sample = self.add_analysisrequest(
             self.client,
@@ -319,7 +320,7 @@ class TestAxiosXRF(BaseTestCase):
                     for analysis in sample.getAnalyses(full_objects=True)}
 
         def upload(replicate, row, override="nooverride"):
-            data = "Sample name,U3O8,LOI,Fe2O3\n{},{}\n".format(
+            data = "Sample name,U3O8,LOI,Fe2O3,SiO2,Al\n{},{}\n".format(
                 sample.getId(), row)
             file_upload = FileUpload(
                 TestFile(cStringIO.StringIO(data), "replicates.csv"))
@@ -332,23 +333,26 @@ class TestAxiosXRF(BaseTestCase):
             return {field["keyword"]: field.get("value")
                     for field in analysis.getInterimFields()}
 
-        self.assertTrue(upload(None, "1,1,1")["errors"])
-        self.assertEqual(upload("ResultA", "10,0,20")["errors"], [])
-        self.assertEqual(upload("ResultA", "99,99,99")["errors"], [])
-        for keyword, value in zip(final_keywords, ("10", "0", "20")):
+        self.assertTrue(upload(None, "1,1,1,1,1")["errors"])
+        self.assertEqual(upload("ResultA", "10,0,20,30,40")["errors"], [])
+        self.assertEqual(upload("ResultA", "99,99,99,99,99")["errors"], [])
+        for keyword, value in zip(final_keywords, ("10", "0", "20", "30", "40")):
             analysis = analyses[keyword]
             self.assertEqual(interim_values(analysis)["ResultA"], value)
             self.assertFalse(interim_values(analysis)["ResultB"])
             self.assertFalse(analysis.getResult())
 
-        self.assertEqual(upload("ResultB", "14,4,26")["errors"], [])
-        for keyword, expected in zip(final_keywords, (12, 2, 23)):
+        self.assertEqual(upload("ResultB", "14,4,26,34,48")["errors"], [])
+        for keyword, expected in zip(final_keywords, (12, 2, 23, 32, 44)):
             self.assertEqual(float(analyses[keyword].getResult()), expected)
-        self.assertEqual(upload("ResultA", "12,2,22", "override")["errors"], [])
+        result = upload("ResultA", "12,2,22,32,42", "override")
+        self.assertEqual(result["errors"], [])
         self.assertEqual(interim_values(analyses["LOI_final"])["ResultB"], "4")
         self.assertEqual(float(analyses["LOI_final"].getResult()), 3)
         self.assertFalse(analyses["LOI"].getResult())
         self.assertFalse(analyses["U3O8"].getResult())
+        self.assertFalse(analyses["SiO2"].getResult())
+        self.assertFalse(analyses["Al"].getResult())
 
     def make_import_request(self, **fields):
         data = open(FILE, "rb").read()

@@ -17,7 +17,12 @@ from senaite.instruments.u3o8 import get_import_sample_states
 
 
 REPLICATES = ("ResultA", "ResultB")
-FINAL_KEYWORDS = {"U3O8": "U3O8_Solids_final_perc", "LOI": "LOI_final"}
+FINAL_KEYWORDS = {
+    "U3O8": "U3O8_Solids_final_perc",
+    "LOI": "LOI_final",
+    "SiO2": "SiO2_final",
+    "Al": "Al_final",
+}
 
 
 class DuplicateResultsMatching(object):
